@@ -9,6 +9,9 @@ import os
 from PIL import Image
 from dotenv import load_dotenv
 import uuid
+import requests
+import io
+import base64
 
 # Page configuration - MUST be first Streamlit command
 st.set_page_config(
@@ -27,6 +30,8 @@ DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
 DEFAULT_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.5"))
 DEFAULT_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "250"))
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///chathistory.db")
+HF_API_KEY = os.getenv("HF_API_KEY", "")
+HF_IMAGE_MODEL = os.getenv("HF_IMAGE_MODEL", "black-forest-labs/FLUX.1-schnell")
 
 # Custom CSS for ChatGPT/DeepSeek-like UI
 st.markdown("""
@@ -34,35 +39,54 @@ st.markdown("""
     /* Light theme */
     .main { background-color: #FFFFFF; color: #202123; }
 
-    /* Sidebar - eliminate ALL top spacing */
+    /* AGGRESSIVE sidebar top spacing elimination */
     [data-testid="stSidebar"] { 
         background-color: #F7F7F8; 
-        padding-top: 0 !important; 
-        margin-top: 0 !important;
+        padding: 0 !important; 
+        margin: 0 !important;
     }
-    [data-testid="stSidebar"] > div:first-child {
+    
+    /* Target ALL divs in sidebar */
+    [data-testid="stSidebar"] * {
+        margin-top: 0 !important;
         padding-top: 0 !important;
+    }
+    
+    /* Streamlit's main container in sidebar */
+    [data-testid="stSidebar"] > div,
+    [data-testid="stSidebar"] > div > div,
+    [data-testid="stSidebar"] section,
+    [data-testid="stSidebar"] .block-container {
+        padding-top: 0 !important;
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+        padding-bottom: 0.5rem !important;
         margin-top: 0 !important;
     }
-    [data-testid="stSidebar"] .block-container { 
-        padding-top: 0 !important; 
-        padding-bottom: .25rem !important; 
+    
+    /* All Streamlit test-id elements */
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"],
+    [data-testid="stSidebar"] [data-testid="stHorizontalBlock"],
+    [data-testid="stSidebar"] [data-testid="column"],
+    [data-testid="stSidebar"] .element-container,
+    [data-testid="stSidebar"] [data-testid="stImage"],
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
         margin-top: 0 !important;
+        padding-top: 0 !important;
     }
-    /* Kill any extra top spacing wrappers Streamlit adds */
-    [data-testid="stSidebar"] [data-testid="stVerticalBlock"]:first-child { 
-        margin-top: 0 !important; 
-        padding-top: 0 !important; 
+    
+    /* First child gets absolutely zero spacing */
+    [data-testid="stSidebar"] > div > div > div:first-child,
+    [data-testid="stSidebar"] [data-testid="stVerticalBlock"]:first-child,
+    [data-testid="stSidebar"] .element-container:first-child {
+        margin-top: 0 !important;
+        padding-top: 0 !important;
     }
-    [data-testid="stSidebar"] [data-testid="stHorizontalBlock"] { 
-        margin-top: 0 !important; 
-        padding-top: 0 !important; 
+    
+    /* Markdown containers color */
+    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { 
+        color: #202123;
     }
-    [data-testid="stSidebar"] .element-container:first-child { 
-        margin-top: 0 !important; 
-        padding-top: 0 !important; 
-    }
-    [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { color: #202123; }
 
     /* Header title */
     .nasai-title { font-size: 2rem; font-weight: 600; color: #202123; margin: 0; }
@@ -71,9 +95,6 @@ st.markdown("""
     .welcome-container { display:flex; flex-direction:column; justify-content:center; align-items:center; height:60vh; text-align:center; }
     .welcome-title { font-size: 2.0rem; font-weight:600; color:#202123; margin-bottom: .5rem; }
     .welcome-subtitle { font-size: 1rem; color:#5f6368; }
-
-    /* Minimal section spacing */
-    .sidebar-section { padding: .5rem 0; border-bottom: none; }
 
     /* Buttons in sidebar look like plain text */
     [data-testid="stSidebar"] .stButton>button {
@@ -84,13 +105,23 @@ st.markdown("""
         text-align: left;
         padding: .35rem .25rem;
         border-radius: 6px;
+        margin-top: 0 !important;
     }
     [data-testid="stSidebar"] .stButton>button:hover {
         background: #EFEFF1 !important;
     }
 
     /* Hide Streamlit's default sidebar collapse button */
-    [data-testid=\"stSidebarCollapseButton\"] { display: none !important; }
+    [data-testid="stSidebarCollapseButton"] { display: none !important; }
+    
+    /* Custom styling for top header row */
+    .sidebar-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.5rem 0;
+        margin: 0 !important;
+    }
     </style>
 """, unsafe_allow_html=True)
 
@@ -111,6 +142,28 @@ if st.session_state.sidebar_hidden:
 def get_session_history(session_id):
     # Use 'connection' per LangChain >=0.2.2
     return SQLChatMessageHistory(session_id=session_id, connection=DATABASE_URL)
+
+def generate_image(prompt: str) -> Image.Image:
+    """Generate an image using Hugging Face API with FLUX model."""
+    if not HF_API_KEY:
+        raise ValueError("HF_API_KEY not configured in .env")
+    
+    API_URL = f"https://api-inference.huggingface.co/models/{HF_IMAGE_MODEL}"
+    headers = {"Authorization": f"Bearer {HF_API_KEY}"}
+    
+    response = requests.post(API_URL, headers=headers, json={"inputs": prompt})
+    
+    if response.status_code == 200:
+        image = Image.open(io.BytesIO(response.content))
+        return image
+    else:
+        raise Exception(f"Image generation failed: {response.status_code} - {response.text}")
+
+def is_image_request(text: str) -> bool:
+    """Detect if user wants to generate an image."""
+    keywords = ["generate image", "create image", "draw", "make image", "show me", "generate a picture", "create a picture"]
+    text_lower = text.lower()
+    return any(keyword in text_lower for keyword in keywords)
 
 # Initialize session state
 if 'user_id' not in st.session_state:
@@ -158,8 +211,7 @@ if "current_chat_id" not in st.session_state:
 
 # Sidebar - minimal ChatGPT-like
 with st.sidebar:
-    # Top branding (logo + pseudo toggle icon)
-    st.markdown('<div class="sidebar-section" style="border-bottom: none; padding-top: 0; margin: 0;">', unsafe_allow_html=True)
+    # Top branding (logo + pseudo toggle icon) - no wrapper div
     cols = st.columns([1, 4, 1])
     with cols[0]:
         if os.path.exists("./Images/nasai.png"):
@@ -168,7 +220,6 @@ with st.sidebar:
         if st.button("☰", key="toggle_icon", help="Hide sidebar", use_container_width=True):
             st.session_state.sidebar_hidden = True
             st.rerun()
-    st.markdown('</div>', unsafe_allow_html=True)
 
     # New Chat button
     if st.button(" New chat", use_container_width=True):
@@ -226,6 +277,14 @@ else:
     for message in st.session_state.chat_history:
         with st.chat_message(message['role']):
             st.markdown(message['content'])
+            # Display image if present
+            if 'image' in message and message['image']:
+                try:
+                    img_data = base64.b64decode(message['image'])
+                    img = Image.open(io.BytesIO(img_data))
+                    st.image(img, use_container_width=True)
+                except Exception:
+                    pass  # Skip if image can't be decoded
 
 
 # Initialize LLM with session state settings
@@ -261,10 +320,46 @@ if prompt:
     with st.chat_message('user'):
         st.markdown(prompt)
     
-    with st.chat_message('assistant'):
-        streamResponse = st.write_stream(invoke_history(chain, st.session_state.current_chat_id, prompt))
-
-    st.session_state.chat_history.append({'role': 'assistant', "content": streamResponse})
+    # Check if this is an image generation request
+    if is_image_request(prompt):
+        with st.chat_message('assistant'):
+            with st.spinner('Generating image...'):
+                try:
+                    # Extract the actual prompt (remove "generate image of" etc.)
+                    image_prompt = prompt.lower()
+                    for prefix in ["generate image of", "create image of", "draw", "make image of", "show me", "generate a picture of", "create a picture of"]:
+                        if prefix in image_prompt:
+                            image_prompt = image_prompt.split(prefix, 1)[1].strip()
+                            break
+                    
+                    # Generate image
+                    generated_image = generate_image(image_prompt or prompt)
+                    
+                    # Display image
+                    st.image(generated_image, caption=f"Generated: {image_prompt or prompt}", use_container_width=True)
+                    
+                    # Save image temporarily to add to chat history
+                    img_buffer = io.BytesIO()
+                    generated_image.save(img_buffer, format='PNG')
+                    img_str = base64.b64encode(img_buffer.getvalue()).decode()
+                    
+                    response_text = f"🖼️ Image generated successfully!"
+                    st.session_state.chat_history.append({
+                        'role': 'assistant', 
+                        'content': response_text,
+                        'image': img_str  # Store base64 image
+                    })
+                    
+                except Exception as e:
+                    error_msg = f"Sorry, I couldn't generate the image. Error: {str(e)}"
+                    st.error(error_msg)
+                    st.session_state.chat_history.append({'role': 'assistant', 'content': error_msg})
+    else:
+        # Normal text chat
+        with st.chat_message('assistant'):
+            streamResponse = st.write_stream(invoke_history(chain, st.session_state.current_chat_id, prompt))
+        
+        st.session_state.chat_history.append({'role': 'assistant', 'content': streamResponse})
 
     # Update chat title based on first user message
     for chat in st.session_state.chats:

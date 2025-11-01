@@ -13,3 +13,7 @@ SQLAlchemy>=2.0
 # Optional but common
 pydantic>=2.6
 httpx>=0.24
+
+# Image generation
+requests>=2.31.0
+Pillow>=10.0.0

@@ -14,12 +14,14 @@ A modern AI chatbot application built with Streamlit and LangChain, featuring pe
 - Real-time streaming responses
 - Powered by Ollama for local AI inference
 - Session management and chat switching
+- AI image generation using Hugging Face FLUX.1-schnell model
 
 ## Tech Stack
 
 - **Frontend**: Streamlit
 - **AI Framework**: LangChain
 - **LLM Engine**: Ollama
+- **Image Generation**: Hugging Face API (FLUX.1-schnell)
 - **Database**: SQLite
 - **Language**: Python 3.8+
 
@@ -53,8 +55,8 @@ pip install -r requirements.txt
 ```
 
 4. Configure environment variables:
-   - Copy `.env.example` to `.env` (if provided)
-   - Or use the default `.env` with your settings
+   - Copy `.env.example` to `.env`
+   - Add your Hugging Face API key for image generation (optional)
 
 ## Configuration
 
@@ -66,6 +68,10 @@ OLLAMA_MODEL=qwen2.5:7b
 LLM_TEMPERATURE=0.5
 LLM_MAX_TOKENS=250
 DATABASE_URL=sqlite:///chathistory.db
+
+# Optional: For image generation
+HF_API_KEY=your_huggingface_api_key
+HF_IMAGE_MODEL=black-forest-labs/FLUX.1-schnell
 ```
 
 ## Running the Application
@@ -104,9 +110,22 @@ ChatBot-Project/
 
 ## Usage
 
+### Text Chat
+
 - Click "New chat" to start a new conversation
 - Click on previous chat titles in the sidebar to switch between conversations
 - Chat titles are automatically generated from your first message
+- All conversations are saved and persist between sessions
+
+### Image Generation
+
+To generate images, use phrases like:
+
+- "Generate image of a sunset over mountains"
+- "Create image of a futuristic city"
+- "Draw a cat wearing a space suit"
+
+See [IMAGE-GENERATION.md](./IMAGE-GENERATION.md) for detailed instructions.
 
 ## License
 
