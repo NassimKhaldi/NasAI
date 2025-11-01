@@ -34,7 +34,7 @@ A modern AI chatbot application built with Streamlit and LangChain, featuring pe
 1. Clone the repository:
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/NassimKhaldi/NasAI.git
 cd ChatBot-Project
 ```
 
