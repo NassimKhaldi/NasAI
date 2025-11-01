@@ -107,7 +107,6 @@ ChatBot-Project/
 - Click "New chat" to start a new conversation
 - Click on previous chat titles in the sidebar to switch between conversations
 - Chat titles are automatically generated from your first message
-- All conversations are saved and persist between sessions
 
 ## License
 
